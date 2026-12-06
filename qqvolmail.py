@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Sequence
 
 APP_NAME = "QQ 分卷邮递"
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.3.1"
 SCHEMA_VERSION = 1
 
 DEFAULT_VOLUME_MB = 20
@@ -148,7 +148,7 @@ class SmtpConfig:
     port: int = QQ_SMTP_SSL_PORT
     security: str = "auto"  # auto / ssl / starttls
     display_name: str = APP_NAME
-    send_interval: float = 3.0
+    send_interval: float = 10.0
     max_retries: int = 3
     timeout: float = 90.0
 
@@ -1097,6 +1097,34 @@ def _smtp_error_text(exc: smtplib.SMTPResponseException) -> str:
     return f"{exc.smtp_code} {detail}"
 
 
+_RATE_LIMIT_MARKERS = (
+    "too many attempts",
+    "unable to send",
+    "frequency limited",
+    "try again later",
+)
+
+
+def _looks_like_rate_limit(exc: BaseException) -> bool:
+    """QQ 的“发信过于频繁/临时限制”不是普通网络错误。"""
+    if not isinstance(exc, smtplib.SMTPDataError):
+        return False
+    if int(exc.smtp_code) != 550:
+        return False
+    text = _smtp_error_text(exc).lower()
+    return any(marker in text for marker in _RATE_LIMIT_MARKERS)
+
+
+def _rate_limit_help() -> str:
+    return (
+        "QQ 邮箱暂时拒绝了发信（550 Too many attempts / 发信频率限制）。\n"
+        "“测试邮箱连接”只验证登录，不会真正发信，所以它成功并不代表现在能发送。\n"
+        "请先停止重试，等待几小时（必要时等到次日）再试；"
+        "连续点击“继续未完成任务”可能延长限制。\n"
+        "恢复后建议先发 1 个分卷确认，再分批发送，并适当加大发送间隔。"
+    )
+
+
 def _is_transient(exc: BaseException) -> bool:
     if isinstance(
         exc,
@@ -1145,6 +1173,14 @@ def _open_smtp(config: SmtpConfig, reporter: Reporter) -> smtplib.SMTP:
             "2. 是否已在 QQ 邮箱设置中开启 SMTP 服务；\n"
             "3. 是否使用的是“授权码”，而不是 QQ 登录密码。\n\n"
             f"服务器信息：{_smtp_error_text(exc)}"
+        ) from exc
+    except (smtplib.SMTPServerDisconnected, ConnectionResetError) as exc:
+        _close_quietly(connection)
+        raise SendError(
+            "QQ 邮箱在登录阶段主动断开了连接。\n"
+            "这可能是账号被临时限制发信，也可能是网络/代理中断。\n"
+            "“测试邮箱连接”只验证登录，不会真正发信，所以测试成功不代表现在能发送。\n"
+            "请先停止重试，等待几小时（必要时等到次日）再试；连续重试可能延长限制。"
         ) from exc
     except (smtplib.SMTPException, OSError) as exc:
         _close_quietly(connection)
@@ -1298,6 +1334,8 @@ def send_job(
                         f"发件邮箱被服务器拒绝：{_smtp_error_text(exc)}"
                     ) from exc
                 except smtplib.SMTPDataError as exc:
+                    if _looks_like_rate_limit(exc):
+                        raise SendError(_rate_limit_help()) from exc
                     if int(exc.smtp_code) in (552, 554):
                         raise SendError(
                             "邮件被 QQ 邮箱拒收，通常是附件过大或内容被拦截。\n"
@@ -1317,6 +1355,13 @@ def send_job(
                         continue
                     raise SendError(
                         f"发送第 {index} 卷时服务器返回错误：{_smtp_error_text(exc)}"
+                    ) from exc
+                except smtplib.SMTPServerDisconnected as exc:
+                    raise SendError(
+                        "QQ 邮箱在发送过程中断开了连接。\n"
+                        "可能是账号被临时限制发信，也可能是网络/代理中断。\n"
+                        "请先停止重试，等待几小时（必要时等到次日）再试；"
+                        "连续重试可能延长限制。"
                     ) from exc
                 except (smtplib.SMTPException, OSError) as exc:
                     if _is_transient(exc) and attempt < smtp.max_retries:
@@ -1494,7 +1539,7 @@ def _resolve_smtp(
         send_interval=float(
             getattr(args, "interval", None)
             if getattr(args, "interval", None) is not None
-            else _config_value(config, "send_interval", 3.0)
+            else _config_value(config, "send_interval", 10.0)
         ),
         max_retries=int(
             getattr(args, "retries", None)
@@ -1536,7 +1581,7 @@ def _add_smtp_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--smtp-host", help="SMTP 服务器，默认 smtp.qq.com")
     parser.add_argument("--smtp-port", type=int, help="SMTP 端口，默认 465")
     parser.add_argument("--smtp-security", choices=("auto", "ssl", "starttls"), help="连接加密方式")
-    parser.add_argument("--interval", type=float, help="每封邮件间隔秒数，默认 3")
+    parser.add_argument("--interval", type=float, help="每封邮件间隔秒数，默认 10")
     parser.add_argument("--retries", type=int, help="网络失败重试次数，默认 3")
     parser.add_argument("--timeout", type=float, help="SMTP 超时秒数，默认 90")
 

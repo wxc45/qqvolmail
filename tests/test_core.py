@@ -384,6 +384,37 @@ class CoreTests(unittest.TestCase):
         self.assertIn("授权码", str(ctx.exception))
         self.assertEqual(core.load_job(job.job_dir).data["send"]["status"], "partial")
 
+    def test_qq_rate_limit_error_is_actionable(self) -> None:
+        exc = smtplib.SMTPDataError(550, b"Too many attempts. Unable to send. Try again later")
+        self.assertTrue(core._looks_like_rate_limit(exc))
+        self.assertFalse(core._looks_like_rate_limit(smtplib.SMTPDataError(552, b"too large")))
+        help_text = core._rate_limit_help()
+        self.assertIn("Too many attempts", help_text)
+        self.assertIn("测试邮箱连接", help_text)
+        self.assertIn("等待", help_text)
+
+    def test_send_job_maps_rate_limit_to_friendly_error(self) -> None:
+        job = self.make_job(size=1000, fmt="zip")
+
+        class RateLimitSMTP(FakeSMTP):
+            def send_message(self, msg, from_addr=None, to_addrs=None):
+                raise smtplib.SMTPDataError(
+                    550, b"Too many attempts. Unable to send. Try again later"
+                )
+
+        smtp = core.SmtpConfig(
+            sender="sender@qq.com",
+            recipients=["to@example.com"],
+            auth_code="auth-code",
+            send_interval=0,
+            max_retries=0,
+        )
+        with mock.patch.object(core.smtplib, "SMTP_SSL", RateLimitSMTP):
+            with self.assertRaises(core.SendError) as ctx:
+                core.send_job(job, smtp, core.Reporter())
+        self.assertIn("Too many attempts", str(ctx.exception))
+        self.assertIn("测试邮箱连接", str(ctx.exception))
+
     def test_test_smtp(self) -> None:
         smtp = core.SmtpConfig(
             sender="sender@qq.com",

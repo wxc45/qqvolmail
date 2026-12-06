@@ -1,4 +1,4 @@
-# QQ 分卷邮递
+﻿# QQ 分卷邮递
 
 把文件或整个文件夹自动压缩成分卷，再通过 **QQ 邮箱 SMTP** 逐卷发送给指定收件人。  
 后端使用 Python 标准库，界面使用 tkinter，**不需要安装任何第三方 Python 包**。
@@ -12,8 +12,8 @@
 ## 下载
 
 - [最新 Releases](https://github.com/wxc45/qqvolmail/releases/latest)：**Windows** 单文件版与便携版。
-- [QQVolMail_v1.3.0_win64.zip](https://github.com/wxc45/qqvolmail/releases/download/v1.3.0/QQVolMail_v1.3.0_win64.zip)：单文件启动器（Windows）。
-- [QQVolMail_v1.3.0_win64_portable.zip](https://github.com/wxc45/qqvolmail/releases/download/v1.3.0/QQVolMail_v1.3.0_win64_portable.zip)：便携文件夹版（Windows）。
+- [QQVolMail_v1.3.1_win64.zip](https://github.com/wxc45/qqvolmail/releases/download/v1.3.1/QQVolMail_v1.3.1_win64.zip)：单文件启动器（Windows）。
+- [QQVolMail_v1.3.1_win64_portable.zip](https://github.com/wxc45/qqvolmail/releases/download/v1.3.1/QQVolMail_v1.3.1_win64_portable.zip)：便携文件夹版（Windows）。
 - **macOS 目前从源码运行**（零第三方依赖），也可以自行用 `packaging/macos/build_app.sh` 打成 `.app`，
   见「macOS 快速开始」与「打包 macOS .app」。
 - 也可以从源码运行，见下方“快速开始”。
@@ -34,6 +34,18 @@
 - **跨平台**：同一份代码支持 Windows / macOS / Linux；没有 7-Zip 时 `auto` 自动降级为
   纯标准库 ZIP 分卷，macOS 开箱即用。
 - **命令行**：方便配合 Windows 任务计划程序或 macOS `launchd` / cron 做定时发送。
+
+## v1.3.1 修复：QQ 发信限制提示
+
+- **“测试邮箱连接”成功只代表 SMTP 登录成功，不代表现在能发信。** 登录测试不会真正投递邮件，
+  QQ 的发信频率/额度限制只有在实际发送时才体现。
+- 当 QQ 返回 `550 Too many attempts. Unable to send. Try again later`，或发信阶段连接被服务器断开时，
+  程序会明确提示“QQ 临时限制发信”，并建议停止重试、等待几小时（必要时等到次日）。
+- 续传任务时，如果上次错误是发信限制，确认框会默认选择“否”，避免连续点击加重限制。
+- 默认发送间隔从 3 秒提高到 **10 秒**；仍建议把十几卷的任务分批发送，例如每次 2–3 卷。
+
+> 如果已经出现 `Too many attempts`，**软件无法绕过这个限制**。请先停止重试并等待；
+> 继续反复连接只会延长限制时间。
 
 ## v1.2.4 修复
 
@@ -108,14 +120,14 @@ python qqvolmail.py prepare --source "D:\资料\产品资料" --output "D:\QQVol
 
 **方式一：使用 exe（推荐给普通用户）**
 
-1. 把 `QQVolMail_v1.3.0_win64.zip` 解压到**桌面或下载目录**（不要解压到带 Low 完整性标签的受限目录），
+1. 把 `QQVolMail_v1.3.1_win64.zip` 解压到**桌面或下载目录**（不要解压到带 Low 完整性标签的受限目录），
    双击其中的 **`QQ分卷邮递.exe`**。
 2. 第一次启动会在 exe 旁边创建 `QQVolMail_runtime` 文件夹，把内置程序解压进去，
    然后启动主界面；之后启动会直接复用，不再重复解压。
 3. 启动时会依次出现 SmartScreen 和 UAC：SmartScreen 点“更多信息”→“仍要运行”，
    UAC 点“是”。程序需要管理员权限才能在任意输出目录创建分卷。
 4. 如果 exe 所在文件夹没有写入权限（例如放在 `Program Files`），
-   改用 `QQVolMail_v1.3.0_win64_portable.zip`，解压到可写目录后运行。
+   改用 `QQVolMail_v1.3.1_win64_portable.zip`，解压到可写目录后运行。
 5. 点击「选择文件」或「选择文件夹」，再选择输出目录。
 6. 设置每卷大小（建议 20 MB）和压缩方式；如需加密，勾选「加密压缩包」，填写并确认密码。
 7. 填写发件 QQ 邮箱、SMTP 授权码、收件邮箱。
@@ -319,7 +331,7 @@ python qqvolmail.py send --config config.json
 | `recipients` | 收件邮箱数组 |
 | `subject_prefix` | 邮件主题前缀 |
 | `smtp_host` / `smtp_port` | 默认 `smtp.qq.com` / `465` |
-| `send_interval` | 每封邮件间隔秒数，默认 3 |
+| `send_interval` | 每封邮件间隔秒数，默认 10 |
 | `max_retries` | 网络失败重试次数 |
 | `auth_code_env` | 保存授权码的环境变量名 |
 | `archive_password_env` | 压缩密码的环境变量名，默认 `QQVOLMAIL_ARCHIVE_PASSWORD`；仅加密时读取 |

@@ -13,7 +13,7 @@
   "smtp_host": "smtp.qq.com",
   "smtp_port": 465,
   "smtp_security": "auto",
-  "send_interval": 3,
+  "send_interval": 10,
   "max_retries": 3,
   "timeout": 90,
   "auth_code_env": "QQ_SMTP_AUTH_CODE",

@@ -1486,7 +1486,7 @@ class App:
             recipients=recipients,
             auth_code=auth,
             display_name=APP_NAME,
-            send_interval=3.0,
+            send_interval=10.0,
             max_retries=3,
             timeout=90.0,
         )
@@ -1791,13 +1791,27 @@ class App:
             if job.data.get("encrypted")
             else ""
         )
-        if not messagebox.askyesno(
+        last_error = str((job.data.get("send") or {}).get("last_error") or "")
+        rate_note = ""
+        if any(
+            marker in last_error.lower()
+            for marker in ("too many attempts", "frequency limited", "频率", "连接断开")
+        ):
+            rate_note = (
+                "注意：上次发送可能触发了 QQ 的临时发信限制。\n"
+                "“测试邮箱连接”只验证登录，不代表现在能发信。\n"
+                "建议先等待几小时（必要时等到次日），不要连续重试。\n\n"
+            )
+        answer = messagebox.askyesno(
             "继续发送",
             f"任务：{job.data.get('source_name', '')}\n"
             f"已发送 {len(sent)}/{total} 卷，将继续发送剩余 {total - len(sent)} 卷。\n\n"
+            f"{rate_note}"
             f"{encryption_note}"
             f"收件人：{', '.join(recipients)}\n\n是否继续？",
-        ):
+            default=messagebox.NO if rate_note else messagebox.YES,
+        )
+        if not answer:
             return
 
         self._ensure_auth_save_consent()
@@ -1819,7 +1833,7 @@ class App:
                 recipients=recipients,
                 auth_code=auth,
                 display_name=APP_NAME,
-                send_interval=3.0,
+                send_interval=10.0,
                 max_retries=3,
                 timeout=90.0,
             )
@@ -1872,9 +1886,15 @@ class App:
         self._smtp_testing = False
         self.test_btn.configure(state="normal", text="测试邮箱连接")
         if ok:
-            self._set_status("邮箱连接正常", "SMTP 登录成功")
-            self._log(f"SMTP 测试成功：{message}", "ok")
-            messagebox.showinfo("连接成功", f"QQ 邮箱 SMTP 登录成功。\n\n{message}")
+            self._set_status("邮箱登录正常", "仅验证登录，不代表发信正常")
+            self._log(f"SMTP 登录测试成功：{message}", "ok")
+            messagebox.showinfo(
+                "登录成功",
+                "QQ 邮箱 SMTP 登录成功。\n\n"
+                "这是“登录测试”，只验证账号和授权码，不会真正发送邮件；"
+                "发信额度或频率限制只有在实际发送时才会体现。\n\n"
+                f"{message}",
+            )
         else:
             self._set_status("邮箱连接失败", "请检查授权码与网络")
             self._log(f"SMTP 测试失败：{message}", "error")
